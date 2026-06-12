@@ -91,25 +91,33 @@ header{
 .result.err .r-head{color:var(--red);}
 .result.warn .r-head{color:var(--amber);}
 .r-name{font-size:18px;font-weight:700;}
-.r-seat{font-size:15px;color:var(--txt2);}
+.r-seat{font-size:15px;color:var(--txt2);white-space:pre-line;}
+.r-group{font-size:15px;font-weight:700;color:var(--brand);margin-top:2px;}
 
 /* ── barra de controles ── */
 .controls{flex-shrink:0;background:var(--bg2);border-top:1px solid var(--border);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
 .controls .btn{padding:11px 14px;font-size:14px;flex:1;min-width:90px;}
 .zone-sel{flex:1;min-width:120px;padding:11px 12px;border-radius:12px;background:var(--bg3);border:1px solid var(--border);font-weight:700;}
 
-/* ── flash duplicado ── */
-#flash{
-  position:fixed;inset:0;z-index:200;background:var(--red);color:#fff;
-  display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;
-  padding:30px;text-align:center;animation:blink .5s steps(1) infinite;
+/* ── aviso sutil sobre la cámara (no bloquea la cola) ── */
+.cam-flash{
+  position:absolute;top:14px;left:50%;transform:translateX(-50%);
+  max-width:92%;padding:11px 18px;border-radius:999px;
+  font-size:16px;font-weight:800;color:#fff;text-align:center;
+  display:none;z-index:6;box-shadow:0 6px 20px rgba(0,0,0,.45);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
 }
-#flash.show{display:flex;}
-@keyframes blink{50%{background:#7a1718;}}
-#flash .fx-ic{font-size:80px;}
-#flash .fx-t{font-size:30px;font-weight:800;}
-#flash .fx-s{font-size:17px;font-weight:600;opacity:.95;}
-#flash .btn{background:#fff;color:var(--red-d);margin-top:10px;}
+.cam-flash.show{display:block;animation:camflash 2.8s ease forwards;}
+.cam-flash.ok{background:rgba(46,160,67,.96);}
+.cam-flash.dup{background:rgba(229,83,75,.97);}
+.cam-flash.warn{background:rgba(210,153,34,.97);color:#1a1206;}
+.cam-flash.err{background:rgba(229,83,75,.97);}
+@keyframes camflash{
+  0%{opacity:0;transform:translateX(-50%) translateY(-10px);}
+  8%{opacity:1;transform:translateX(-50%) translateY(0);}
+  82%{opacity:1;transform:translateX(-50%) translateY(0);}
+  100%{opacity:0;transform:translateX(-50%) translateY(-6px);}
+}
 
 /* ── panel deslizable (manual / log) ── */
 .sheet{position:fixed;inset:0;z-index:150;background:var(--bg);display:none;flex-direction:column;}
@@ -179,12 +187,14 @@ header{
     <canvas id="cvs"></canvas>
     <div class="cam-ph" id="cam-ph">Pulsa <b>Activar cámara</b> para empezar</div>
     <div class="reticle hidden" id="reticle"></div>
+    <div class="cam-flash" id="cam-flash"></div>
   </div>
 
   <div class="result" id="result">
     <div class="r-head" id="r-head">Listo para escanear</div>
     <div class="r-name" id="r-name"></div>
     <div class="r-seat" id="r-seat"></div>
+    <div class="r-group" id="r-group"></div>
   </div>
 
   <div class="controls">
@@ -194,14 +204,6 @@ header{
     <button class="btn" onclick="openSheet('manual')">🔎 Buscar</button>
     <button class="btn" onclick="openSheet('log')">📋 Lista</button>
   </div>
-</div>
-
-<!-- ── flash duplicado ── -->
-<div id="flash">
-  <div class="fx-ic">⛔</div>
-  <div class="fx-t" id="fx-t">ENTRADA YA UTILIZADA</div>
-  <div class="fx-s" id="fx-s"></div>
-  <button class="btn lg" onclick="hideFlash()">Entendido</button>
 </div>
 
 <!-- ── hoja: búsqueda manual ── -->
@@ -220,6 +222,7 @@ header{
 <div class="sheet" id="sheet-log">
   <div class="sheet-head">
     <h3>Fichadas <span id="log-count" style="color:var(--txt2);font-weight:400;"></span></h3>
+    <button class="mini undo" onclick="resetCheckins()">↺ Reiniciar</button>
     <button class="mini" onclick="exportCheckins()">⬇ Exportar</button>
     <button class="x-btn" onclick="closeSheet()">✕</button>
   </div>
@@ -347,73 +350,129 @@ function updateCount(){
 /* ═══════════════════════════════════════════════════
    VALIDACIÓN DE UN CÓDIGO
    ═══════════════════════════════════════════════════ */
-let lastCode = '', lastCodeAt = 0;
-function checkCode(raw){
-  const code = (raw || '').trim();
-  // anti-rebote: mismo código en menos de 2,5s se ignora
+/* Procesa uno o VARIOS códigos detectados en el mismo fotograma.
+   Anti-rebote por código (un QR no se relee hasta pasados 2,5s). */
+let recentCodes = new Map();
+function processCodes(rawCodes){
   const now = Date.now();
-  if (code === lastCode && now - lastCodeAt < 2500) return;
-  lastCode = code; lastCodeAt = now;
+  const fresh = [];
+  for (const rc of rawCodes){
+    const code = (rc || '').trim();
+    if (!code) continue;
+    const last = recentCodes.get(code);
+    if (last && now - last < 2500) continue;
+    recentCodes.set(code, now);
+    fresh.push(code);
+  }
+  if (recentCodes.size > 300) recentCodes.forEach((v, k) => { if (now - v > 6000) recentCodes.delete(k); });
+  if (!fresh.length) return;
+  const results = fresh.map(classify);
+  updateCount();
+  if (results.length === 1) presentSingle(results[0]);
+  else presentBatch(results);
+}
 
-  if (!code){ return; }
+/* Clasifica un código y, si es válido, lo ficha. */
+function classify(code){
   const t = tickets.get(code);
   const info = seatByTicket.get(code) || {};
-  const seatTxt = info.sec ? `${info.sec} · Fila ${info.lbl} · ${info.pmr ? 'PMR' : 'Butaca ' + info.sid}` : '';
-
-  if (!t){
-    showResult('err', '✗ No encontrada', '', 'Esta entrada no está en el sistema');
-    beep('err');
-    return;
-  }
-  if (t.invalid){
-    showResult('err', '✗ Anulada', info.nm || '', 'Entrada devuelta o cancelada');
-    beep('err');
-    return;
-  }
-  // filtro de zona (reparto entre dos móviles)
-  if (zoneFilter && info.sec && info.sec !== zoneFilter){
-    showResult('warn', '⚠ Puerta equivocada', info.nm || '', `Es de ${info.sec} · mándalo a esa puerta`);
-    beep('warn');
-    return;
-  }
-  if (t.used){
-    showResult('err', '⛔ YA FICHADA', info.nm || '', `Entró a las ${hhmm(t.usedAt)} · ${seatTxt}`);
-    fullFlash(info.nm || '', `${seatTxt}\nYa fichada a las ${hhmm(t.usedAt)}`);
-    beep('alarm');
-    return;
-  }
-  // válida → fichar
+  if (!t) return { code, st: 'notfound', info };
+  if (t.invalid) return { code, st: 'invalid', info };
+  if (zoneFilter && info.sec && info.sec !== zoneFilter) return { code, st: 'wrongzone', info };
+  if (t.used) return { code, st: 'dup', info, usedAt: t.usedAt };
   const usedAt = new Date().toISOString();
   t.used = true; t.usedAt = usedAt;
   persistCheckin(code, usedAt);
-  updateCount();
-  showResult('ok', '✓ ADELANTE', info.nm || '', seatTxt);
+  return { code, st: 'ok', info, t };
+}
+
+/* Cuántas entradas válidas tiene la misma compra y cuántas quedan por fichar. */
+function groupPending(saleId){
+  const s = saleById.get(saleId);
+  if (!s) return null;
+  let total = 0, used = 0;
+  (s.seats || []).forEach(seat => {
+    if (seat.returned) return;
+    const tk = tickets.get(seat.ticketId);
+    if (!tk || tk.invalid) return;
+    total++; if (tk.used) used++;
+  });
+  return { total, used, pending: total - used };
+}
+
+function seatText(info){
+  return info.sec ? `${info.sec} · Fila ${info.lbl} · ${info.pmr ? 'PMR' : 'Butaca ' + info.sid}` : '';
+}
+
+/* Resultado de UN código */
+function presentSingle(r){
+  const info = r.info;
+  if (r.st === 'notfound'){ showResult('err', '✗ No encontrada', '', 'Esta entrada no está en el sistema'); camFlash('err', '✗ No encontrada'); beep('err'); return; }
+  if (r.st === 'invalid'){ showResult('err', '✗ Anulada', info.nm || '', 'Entrada devuelta o cancelada'); camFlash('err', '✗ Anulada'); beep('err'); return; }
+  if (r.st === 'wrongzone'){ showResult('warn', '⚠ Puerta equivocada', info.nm || '', `Es de ${info.sec} · mándalo a esa puerta`); camFlash('warn', '⚠ Es de ' + info.sec); beep('warn'); return; }
+  if (r.st === 'dup'){
+    // Aviso SUTIL arriba — no bloquea la cola. El de la puerta ve el nombre y decide.
+    showResult('warn', '⛔ Ya fichada', info.nm || '', `Entró a las ${hhmm(r.usedAt)} · ${seatText(info)}`);
+    camFlash('dup', `⛔ Ya fichada · ${info.nm || ''} · ${hhmm(r.usedAt)}`);
+    beep('dup');
+    if (navigator.vibrate) navigator.vibrate([50, 40, 50]);
+    return;
+  }
+  // válida → aviso de grupo si la compra tiene más de una entrada
+  let group = '';
+  const g = groupPending(r.t.saleId);
+  if (g && g.total > 1){
+    group = g.pending > 0
+      ? `👥 Grupo de ${g.total} · faltan ${g.pending} por pasar`
+      : `👥 Grupo de ${g.total} · ¡todas fichadas! ✓`;
+  }
+  showResult('ok', '✓ ADELANTE', info.nm || '', seatText(info), group);
+  camFlash('ok', `✓ ${info.nm || 'Adelante'}${g && g.total > 1 && g.pending > 0 ? ' · faltan ' + g.pending : ''}`);
   beep('ok');
   if (navigator.vibrate) navigator.vibrate(70);
 }
-function showResult(cls, head, name, seat){
+
+/* Resultado de VARIOS códigos leídos a la vez */
+function presentBatch(results){
+  const ok = results.filter(r => r.st === 'ok');
+  const dup = results.filter(r => r.st === 'dup');
+  const bad = results.filter(r => r.st === 'invalid' || r.st === 'notfound' || r.st === 'wrongzone');
+  const names = [...new Set(ok.map(r => r.info.nm).filter(Boolean))].slice(0, 2).join(', ');
+  let cls, head;
+  if (dup.length){ cls = 'err'; head = `${ok.length} ✓ · ${dup.length} ⛔ ya usada${dup.length > 1 ? 's' : ''}`; }
+  else if (bad.length){ cls = ok.length ? 'warn' : 'err'; head = `${ok.length} ✓ · ${bad.length} no válida${bad.length > 1 ? 's' : ''}`; }
+  else { cls = 'ok'; head = `✓ ${ok.length} entradas fichadas a la vez`; }
+  showResult(cls === 'err' ? 'warn' : cls, head, names, '', '');
+  camFlash(cls === 'ok' ? 'ok' : (dup.length ? 'dup' : 'warn'), head);
+  beep(dup.length ? 'dup' : (bad.length && !ok.length ? 'err' : 'ok'));
+  if (navigator.vibrate) navigator.vibrate(dup.length ? [50, 40, 50] : 90);
+}
+
+function showResult(cls, head, name, seat, group){
   const r = $('result');
   r.className = 'result ' + cls;
   $('r-head').textContent = head;
   $('r-name').textContent = name || '';
   $('r-seat').textContent = seat || '';
+  $('r-group').textContent = group || '';
 }
 
-/* alarma a pantalla completa para duplicados */
-function fullFlash(name, sub){
-  $('fx-s').textContent = (name ? name + '\n' : '') + sub;
-  $('fx-s').style.whiteSpace = 'pre-line';
-  $('flash').classList.add('show');
-  if (navigator.vibrate) navigator.vibrate([200,100,200,100,200]);
+/* aviso sutil sobre la cámara — aparece y se desvanece solo, sin bloquear */
+function camFlash(cls, text){
+  const e = $('cam-flash');
+  if (!e) return;
+  e.className = 'cam-flash ' + cls;
+  e.textContent = text;
+  void e.offsetWidth;        // reinicia la animación aunque sea el mismo tipo
+  e.classList.add('show');
 }
-function hideFlash(){ $('flash').classList.remove('show'); }
 
 /* sonidos */
 let audioCtx = null;
 function beep(kind){
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const seq = kind === 'ok' ? [[880,0,.12]] : kind === 'warn' ? [[520,0,.18]] : kind === 'alarm' ? [[300,0,.18],[300,.22,.18],[300,.44,.18]] : [[200,0,.25]];
+    const seq = kind === 'ok' ? [[880,0,.12]] : kind === 'warn' ? [[520,0,.18]] : kind === 'dup' ? [[520,0,.1],[520,.14,.1]] : kind === 'alarm' ? [[300,0,.18],[300,.22,.18],[300,.44,.18]] : [[200,0,.25]];
     seq.forEach(([f,delay,dur]) => {
       const o = audioCtx.createOscillator(), g = audioCtx.createGain();
       o.frequency.value = f; o.type = 'square';
@@ -493,14 +552,14 @@ function scanFrame(){
     nativeDetector.detect(cvs).then(codes => {
       detectBusy = false;
       if (!scanStream) return;
-      if (codes && codes.length && codes[0].rawValue) checkCode(codes[0].rawValue);
+      if (codes && codes.length) processCodes(codes.map(c => c.rawValue));   // ← lee TODOS los QR del fotograma
       scanAnimId = requestAnimationFrame(scanFrame);
     }).catch(() => { detectBusy = false; nativeDetector = null; if (scanStream) scanAnimId = requestAnimationFrame(scanFrame); });
     return;
   }
   const img = ctx.getImageData(0, 0, cvs.width, cvs.height);
   const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-  if (code) checkCode(code.data);
+  if (code) processCodes([code.data]);
   scanAnimId = requestAnimationFrame(scanFrame);
 }
 
@@ -582,6 +641,15 @@ function renderLog(){
         <span class="li-time">${hhmm(e.usedAt)}</span>
       </div>`).join('')
     : '<div class="empty">Aún no se ha fichado ninguna entrada.</div>';
+}
+function resetCheckins(){
+  if (!confirm('¿Borrar TODOS los fichajes de este show en este móvil?\n\nÚsalo para empezar limpio antes del espectáculo (por ejemplo, después de hacer pruebas). No toca tus ventas ni el archivo .json.')) return;
+  tickets.forEach(t => { if (!t.invalid){ t.used = false; t.usedAt = null; } });
+  recentCodes = new Map();
+  try { localStorage.removeItem(localKey()); } catch(e){}
+  updateCount(); renderLog();
+  showResult('', 'Listo para escanear', '', '', '');
+  toast('Fichajes reiniciados ✓');
 }
 function exportCheckins(){
   const rows = [['Nombre','Sección','Fila','Butaca','Hora entrada','TicketID']];
