@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0C447C">
+<title>Escáner de Entradas · In Stage</title>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<style>
+:root{
+  --bg:#0d1117; --bg2:#161b22; --bg3:#21262d; --border:#30363d;
+  --txt:#e6edf3; --txt2:#9da7b3; --txt3:#6e7681;
+  --brand:#378ADD; --brand-d:#0C447C;
+  --green:#2ea043; --green-d:#1a7f37; --green-bg:#0d2818;
+  --red:#e5534b; --red-d:#b62324; --red-bg:#2d1213;
+  --amber:#d29922; --amber-bg:#2d2410;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--bg);color:var(--txt);font-size:16px;line-height:1.4;
+  display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior:none;
+}
+button{font-family:inherit;cursor:pointer;border:none;color:inherit;font-size:16px;}
+input,select{font-family:inherit;font-size:16px;color:inherit;}
+
+/* ── cabecera ── */
+header{
+  background:var(--bg2);border-bottom:1px solid var(--border);
+  padding:10px 14px;display:flex;align-items:center;gap:12px;flex-shrink:0;
+}
+.h-logo{
+  width:32px;height:32px;border-radius:8px;background:var(--brand-d);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;
+}
+.h-info{flex:1;min-width:0;}
+.h-title{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.h-sub{font-size:11px;color:var(--txt2);}
+.h-count{text-align:right;font-size:11px;color:var(--txt2);white-space:nowrap;}
+.h-count b{display:block;font-size:18px;color:var(--green);font-weight:800;}
+
+/* ── pantalla sin datos ── */
+.setup{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px 20px;text-align:center;gap:8px;}
+.setup .big{font-size:54px;}
+.setup h2{font-size:20px;font-weight:800;}
+.setup p{font-size:14px;color:var(--txt2);max-width:340px;}
+.setup .steps{text-align:left;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;font-size:13px;color:var(--txt2);max-width:360px;margin-top:6px;}
+.setup .steps b{color:var(--txt);}
+
+/* ── botones ── */
+.btn{
+  padding:14px 20px;border-radius:12px;font-size:16px;font-weight:800;
+  background:var(--bg3);border:1px solid var(--border);transition:transform .1s;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+}
+.btn:active{transform:scale(.97);}
+.btn.primary{background:var(--brand-d);border-color:var(--brand);color:#fff;}
+.btn.green{background:var(--green-d);border-color:var(--green);color:#fff;}
+.btn.wide{width:100%;}
+.btn.lg{padding:18px;font-size:18px;}
+.btn-row{display:flex;gap:8px;width:100%;}
+.btn-row .btn{flex:1;}
+
+/* ── zona de escaneo ── */
+#scanview{flex:1;display:none;flex-direction:column;min-height:0;}
+.cam-wrap{position:relative;flex:1;min-height:0;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+#vid{width:100%;height:100%;object-fit:cover;display:none;}
+#cvs{display:none;}
+.cam-ph{position:absolute;color:var(--txt3);font-size:15px;text-align:center;padding:20px;}
+.reticle{
+  position:absolute;width:62vw;max-width:300px;aspect-ratio:1;
+  border:3px solid rgba(255,255,255,.5);border-radius:22px;pointer-events:none;
+  box-shadow:0 0 0 100vmax rgba(0,0,0,.28);
+}
+
+/* ── banner de resultado ── */
+.result{
+  flex-shrink:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  background:var(--bg2);border-top:1px solid var(--border);min-height:96px;
+  display:flex;flex-direction:column;gap:3px;justify-content:center;
+}
+.result.ok{background:var(--green-bg);border-top-color:var(--green);}
+.result.err{background:var(--red-bg);border-top-color:var(--red);}
+.result.warn{background:var(--amber-bg);border-top-color:var(--amber);}
+.r-head{font-size:22px;font-weight:800;display:flex;align-items:center;gap:8px;}
+.result.ok .r-head{color:var(--green);}
+.result.err .r-head{color:var(--red);}
+.result.warn .r-head{color:var(--amber);}
+.r-name{font-size:18px;font-weight:700;}
+.r-seat{font-size:15px;color:var(--txt2);}
+
+/* ── barra de controles ── */
+.controls{flex-shrink:0;background:var(--bg2);border-top:1px solid var(--border);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.controls .btn{padding:11px 14px;font-size:14px;flex:1;min-width:90px;}
+.zone-sel{flex:1;min-width:120px;padding:11px 12px;border-radius:12px;background:var(--bg3);border:1px solid var(--border);font-weight:700;}
+
+/* ── flash duplicado ── */
+#flash{
+  position:fixed;inset:0;z-index:200;background:var(--red);color:#fff;
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  padding:30px;text-align:center;animation:blink .5s steps(1) infinite;
+}
+#flash.show{display:flex;}
+@keyframes blink{50%{background:#7a1718;}}
+#flash .fx-ic{font-size:80px;}
+#flash .fx-t{font-size:30px;font-weight:800;}
+#flash .fx-s{font-size:17px;font-weight:600;opacity:.95;}
+#flash .btn{background:#fff;color:var(--red-d);margin-top:10px;}
+
+/* ── panel deslizable (manual / log) ── */
+.sheet{position:fixed;inset:0;z-index:150;background:var(--bg);display:none;flex-direction:column;}
+.sheet.open{display:flex;}
+.sheet-head{padding:14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;background:var(--bg2);}
+.sheet-head h3{flex:1;font-size:16px;}
+.sheet-body{flex:1;overflow-y:auto;padding:14px;-webkit-overflow-scrolling:touch;}
+.x-btn{width:36px;height:36px;border-radius:50%;background:var(--bg3);font-size:18px;}
+.search-in{width:100%;padding:13px 14px;border-radius:12px;background:var(--bg3);border:1px solid var(--border);margin-bottom:12px;}
+.match{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:10px;}
+.match .m-name{font-weight:700;font-size:16px;}
+.match .m-meta{font-size:13px;color:var(--txt2);margin:2px 0 8px;}
+.seat-line{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:14px;}
+.seat-line .sl-lbl{flex:1;}
+.seat-line .sl-st{font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;}
+.sl-st.in{background:var(--green-bg);color:var(--green);}
+.sl-st.out{background:var(--bg3);color:var(--txt2);}
+.mini{padding:7px 12px;border-radius:8px;font-size:13px;font-weight:700;background:var(--brand-d);color:#fff;}
+.mini.undo{background:var(--bg3);color:var(--txt2);}
+.log-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px;}
+.log-item .li-ic{color:var(--green);font-size:16px;}
+.log-item .li-info{flex:1;min-width:0;}
+.log-item .li-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.log-item .li-seat{font-size:12px;color:var(--txt2);}
+.log-item .li-time{font-size:12px;color:var(--txt3);font-variant-numeric:tabular-nums;}
+.empty{text-align:center;color:var(--txt3);padding:30px 10px;font-size:14px;}
+
+#toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:300;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 16px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5);display:none;max-width:90vw;text-align:center;}
+#toast.show{display:block;}
+.hidden{display:none !important;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="h-logo">🎫</div>
+  <div class="h-info">
+    <div class="h-title" id="show-name">Escáner de Entradas</div>
+    <div class="h-sub" id="show-sub">Sin datos cargados</div>
+  </div>
+  <div class="h-count hidden" id="count-box">
+    <b id="count-done">0</b>
+    <span id="count-total">de 0</span>
+  </div>
+</header>
+
+<!-- ── pantalla inicial ── -->
+<div class="setup" id="setup">
+  <div class="big">🎫</div>
+  <h2>Escáner de Entradas</h2>
+  <p>Carga el archivo <b>.json</b> del espectáculo (el que exportas desde la app de taquilla) y empieza a escanear.</p>
+  <div class="steps">
+    <b>Cómo funciona:</b><br>
+    1. Pasa el <b>.json</b> a este móvil (AirDrop, email o Archivos).<br>
+    2. Pulsa <b>Cargar entradas</b> y elígelo.<br>
+    3. Activa la cámara y escanea los QR.<br><br>
+    Los datos se quedan <b>solo en este móvil</b>. Nada se sube a internet.
+  </div>
+  <button class="btn primary lg wide" style="max-width:360px;margin-top:8px;" onclick="loadJSON()">📂 Cargar entradas (.json)</button>
+  <input type="file" id="file-in" accept=".json,application/json" class="hidden" onchange="onFilePicked(this)">
+</div>
+
+<!-- ── vista de escaneo ── -->
+<div id="scanview">
+  <div class="cam-wrap" id="cam-wrap">
+    <video id="vid" playsinline muted autoplay></video>
+    <canvas id="cvs"></canvas>
+    <div class="cam-ph" id="cam-ph">Pulsa <b>Activar cámara</b> para empezar</div>
+    <div class="reticle hidden" id="reticle"></div>
+  </div>
+
+  <div class="result" id="result">
+    <div class="r-head" id="r-head">Listo para escanear</div>
+    <div class="r-name" id="r-name"></div>
+    <div class="r-seat" id="r-seat"></div>
+  </div>
+
+  <div class="controls">
+    <button class="btn primary" id="cam-btn" onclick="toggleCam()">📷 Activar cámara</button>
+    <button class="btn hidden" id="torch-btn" onclick="toggleTorch()">🔦</button>
+    <select class="zone-sel" id="zone-sel" onchange="onZoneChange()"><option value="">Todas las zonas</option></select>
+    <button class="btn" onclick="openSheet('manual')">🔎 Buscar</button>
+    <button class="btn" onclick="openSheet('log')">📋 Lista</button>
+  </div>
+</div>
+
+<!-- ── flash duplicado ── -->
+<div id="flash">
+  <div class="fx-ic">⛔</div>
+  <div class="fx-t" id="fx-t">ENTRADA YA UTILIZADA</div>
+  <div class="fx-s" id="fx-s"></div>
+  <button class="btn lg" onclick="hideFlash()">Entendido</button>
+</div>
+
+<!-- ── hoja: búsqueda manual ── -->
+<div class="sheet" id="sheet-manual">
+  <div class="sheet-head">
+    <h3>Buscar entrada</h3>
+    <button class="x-btn" onclick="closeSheet()">✕</button>
+  </div>
+  <div class="sheet-body">
+    <input class="search-in" id="search-in" placeholder="Nombre, email, código o teléfono…" oninput="doSearch()" autocomplete="off">
+    <div id="search-res"><div class="empty">Escribe para buscar a alguien que perdió su QR.</div></div>
+  </div>
+</div>
+
+<!-- ── hoja: lista de fichados ── -->
+<div class="sheet" id="sheet-log">
+  <div class="sheet-head">
+    <h3>Fichadas <span id="log-count" style="color:var(--txt2);font-weight:400;"></span></h3>
+    <button class="mini" onclick="exportCheckins()">⬇ Exportar</button>
+    <button class="x-btn" onclick="closeSheet()">✕</button>
+  </div>
+  <div class="sheet-body" id="log-body"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   ESCÁNER DE ENTRADAS — independiente, solo lectura del JSON
+   Datos en el dispositivo. Pensado para móvil sobre HTTPS.
+   ═══════════════════════════════════════════════════ */
+
+/* Estado en memoria */
+let tickets = new Map();      // ticketId -> { saleId, used, usedAt, invalid }
+let saleById = new Map();     // saleId   -> sale
+let seatByTicket = new Map(); // ticketId -> { nm, sec, lbl, sid, pmr, code }
+let zones = [];               // ['Sala','Palco']
+let zoneFilter = '';
+let dataKey = '';             // clave de persistencia por show
+
+let scanStream = null, scanAnimId = null, detectBusy = false, torchOn = false;
+let nativeDetector = null;
+try { if ('BarcodeDetector' in window) nativeDetector = new BarcodeDetector({ formats: ['qr_code'] }); }
+catch(e){ nativeDetector = null; }
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(msg, ms){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms || 2200);
+}
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function hhmm(iso){ try { return new Date(iso).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); } catch(e){ return ''; } }
+
+/* ═══════════════════════════════════════════════════
+   CARGA DEL JSON
+   ═══════════════════════════════════════════════════ */
+async function loadJSON(){
+  if ('showOpenFilePicker' in window){
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] });
+      const f = await h.getFile();
+      applyData(await f.text());
+    } catch(e){ if (e.name !== 'AbortError') toast('No se pudo abrir el archivo'); }
+  } else {
+    $('file-in').click();
+  }
+}
+function onFilePicked(input){
+  const f = input.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = e => applyData(e.target.result);
+  rd.readAsText(f);
+  input.value = '';
+}
+function applyData(text){
+  let d;
+  try { d = JSON.parse(text); } catch(e){ toast('Archivo no válido'); return; }
+  if (!d || !Array.isArray(d.tickets) || !Array.isArray(d.sales)){ toast('Ese .json no es del sistema de entradas'); return; }
+
+  tickets = new Map();
+  (d.tickets || []).forEach(([id, t]) => tickets.set(id, { saleId: t.saleId, used: !!t.used, usedAt: t.usedAt || null, invalid: !!t.invalid }));
+
+  saleById = new Map();
+  seatByTicket = new Map();
+  const zoneSet = new Set();
+  (d.sales || []).forEach(s => {
+    saleById.set(s.id, s);
+    (s.seats || []).forEach(seat => {
+      if (seat.returned) return;
+      if (seat.sec) zoneSet.add(seat.sec);
+      seatByTicket.set(seat.ticketId, { nm: s.nm, sec: seat.sec, lbl: seat.lbl, sid: seat.sid, pmr: seat.pmr, code: s.code || '' });
+    });
+  });
+  zones = [...zoneSet];
+
+  // clave de persistencia: nº de tickets + marca de tiempo del export
+  dataKey = 'scan_' + (d.ts || '') + '_' + tickets.size;
+  mergeLocalCheckins();
+
+  // cabecera
+  const eventName = (d.sales.find(s => s.fecha) || {});
+  $('show-name').textContent = 'Festival · Entradas';
+  $('show-sub').textContent = (eventName.fecha ? eventName.fecha + ' · ' : '') + countValid() + ' entradas válidas';
+  $('count-box').classList.remove('hidden');
+
+  // selector de zona
+  const sel = $('zone-sel');
+  sel.innerHTML = '<option value="">Todas las zonas</option>' + zones.map(z => `<option value="${esc(z)}">Solo ${esc(z)}</option>`).join('');
+
+  $('setup').classList.add('hidden');
+  $('scanview').style.display = 'flex';
+  updateCount();
+  toast('Cargadas ' + tickets.size + ' entradas ✓');
+}
+
+/* Persistencia: los fichajes de ESTE móvil se guardan localmente
+   para no perderlos si se recarga la pestaña. */
+function localKey(){ return dataKey + '_checkins'; }
+function readLocalCheckins(){ try { return JSON.parse(localStorage.getItem(localKey()) || '{}'); } catch(e){ return {}; } }
+function mergeLocalCheckins(){
+  const saved = readLocalCheckins();
+  Object.entries(saved).forEach(([id, usedAt]) => {
+    const t = tickets.get(id);
+    if (t && !t.invalid){ t.used = true; t.usedAt = usedAt; }
+  });
+}
+function persistCheckin(id, usedAt){
+  const saved = readLocalCheckins();
+  if (usedAt) saved[id] = usedAt; else delete saved[id];
+  try { localStorage.setItem(localKey(), JSON.stringify(saved)); } catch(e){}
+}
+
+function countValid(){ let n = 0; tickets.forEach(t => { if (!t.invalid) n++; }); return n; }
+function countDone(){ let n = 0; tickets.forEach(t => { if (t.used && !t.invalid) n++; }); return n; }
+function updateCount(){
+  const done = countDone(), total = countValid();
+  $('count-done').textContent = done;
+  $('count-total').textContent = 'de ' + total;
+}
+
+/* ═══════════════════════════════════════════════════
+   VALIDACIÓN DE UN CÓDIGO
+   ═══════════════════════════════════════════════════ */
+let lastCode = '', lastCodeAt = 0;
+function checkCode(raw){
+  const code = (raw || '').trim();
+  // anti-rebote: mismo código en menos de 2,5s se ignora
+  const now = Date.now();
+  if (code === lastCode && now - lastCodeAt < 2500) return;
+  lastCode = code; lastCodeAt = now;
+
+  if (!code){ return; }
+  const t = tickets.get(code);
+  const info = seatByTicket.get(code) || {};
+  const seatTxt = info.sec ? `${info.sec} · Fila ${info.lbl} · ${info.pmr ? 'PMR' : 'Butaca ' + info.sid}` : '';
+
+  if (!t){
+    showResult('err', '✗ No encontrada', '', 'Esta entrada no está en el sistema');
+    beep('err');
+    return;
+  }
+  if (t.invalid){
+    showResult('err', '✗ Anulada', info.nm || '', 'Entrada devuelta o cancelada');
+    beep('err');
+    return;
+  }
+  // filtro de zona (reparto entre dos móviles)
+  if (zoneFilter && info.sec && info.sec !== zoneFilter){
+    showResult('warn', '⚠ Puerta equivocada', info.nm || '', `Es de ${info.sec} · mándalo a esa puerta`);
+    beep('warn');
+    return;
+  }
+  if (t.used){
+    showResult('err', '⛔ YA FICHADA', info.nm || '', `Entró a las ${hhmm(t.usedAt)} · ${seatTxt}`);
+    fullFlash(info.nm || '', `${seatTxt}\nYa fichada a las ${hhmm(t.usedAt)}`);
+    beep('alarm');
+    return;
+  }
+  // válida → fichar
+  const usedAt = new Date().toISOString();
+  t.used = true; t.usedAt = usedAt;
+  persistCheckin(code, usedAt);
+  updateCount();
+  showResult('ok', '✓ ADELANTE', info.nm || '', seatTxt);
+  beep('ok');
+  if (navigator.vibrate) navigator.vibrate(70);
+}
+function showResult(cls, head, name, seat){
+  const r = $('result');
+  r.className = 'result ' + cls;
+  $('r-head').textContent = head;
+  $('r-name').textContent = name || '';
+  $('r-seat').textContent = seat || '';
+}
+
+/* alarma a pantalla completa para duplicados */
+function fullFlash(name, sub){
+  $('fx-s').textContent = (name ? name + '\n' : '') + sub;
+  $('fx-s').style.whiteSpace = 'pre-line';
+  $('flash').classList.add('show');
+  if (navigator.vibrate) navigator.vibrate([200,100,200,100,200]);
+}
+function hideFlash(){ $('flash').classList.remove('show'); }
+
+/* sonidos */
+let audioCtx = null;
+function beep(kind){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const seq = kind === 'ok' ? [[880,0,.12]] : kind === 'warn' ? [[520,0,.18]] : kind === 'alarm' ? [[300,0,.18],[300,.22,.18],[300,.44,.18]] : [[200,0,.25]];
+    seq.forEach(([f,delay,dur]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f; o.type = 'square';
+      o.connect(g); g.connect(audioCtx.destination);
+      const t0 = audioCtx.currentTime + delay;
+      g.gain.setValueAtTime(.0001, t0);
+      g.gain.exponentialRampToValueAtTime(.3, t0 + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+      o.start(t0); o.stop(t0 + dur + .02);
+    });
+  } catch(e){}
+}
+
+/* ═══════════════════════════════════════════════════
+   CÁMARA
+   ═══════════════════════════════════════════════════ */
+async function toggleCam(){ scanStream ? stopCam() : startCam(); }
+async function startCam(){
+  if (typeof jsQR === 'undefined' && !nativeDetector){ toast('Cargando lector QR… reintenta'); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    showResult('err', '⚠ Sin cámara', '', 'Necesita HTTPS. En iPhone usa Safari, en Android Chrome.');
+    return;
+  }
+  try {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } }); }
+    catch(e){ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+    scanStream = stream;
+    const vid = $('vid');
+    vid.srcObject = stream; vid.style.display = 'block';
+    $('cam-ph').classList.add('hidden');
+    $('reticle').classList.remove('hidden');
+    $('cam-btn').textContent = '⏹ Parar';
+    $('cam-btn').classList.remove('primary');
+    // linterna si la hay
+    torchOn = false;
+    let caps = {};
+    try { caps = stream.getVideoTracks()[0].getCapabilities ? stream.getVideoTracks()[0].getCapabilities() : {}; } catch(e){}
+    $('torch-btn').classList.toggle('hidden', !caps.torch);
+    try { await vid.play(); } catch(e){}
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    scanAnimId = requestAnimationFrame(scanFrame);
+  } catch(e){
+    if (e.name === 'NotAllowedError') showResult('err', '⚠ Permiso denegado', '', 'Activa la cámara en los ajustes del navegador');
+    else showResult('err', '⚠ Error de cámara', '', e.message || '');
+  }
+}
+function stopCam(){
+  if (scanStream){ scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+  if (scanAnimId){ cancelAnimationFrame(scanAnimId); scanAnimId = null; }
+  detectBusy = false; torchOn = false;
+  const vid = $('vid'); vid.style.display = 'none'; vid.srcObject = null;
+  $('cam-ph').classList.remove('hidden');
+  $('reticle').classList.add('hidden');
+  $('cam-btn').textContent = '📷 Activar cámara';
+  $('cam-btn').classList.add('primary');
+  $('torch-btn').classList.add('hidden');
+}
+async function toggleTorch(){
+  if (!scanStream) return;
+  try {
+    torchOn = !torchOn;
+    await scanStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] });
+    $('torch-btn').style.background = torchOn ? 'var(--amber)' : '';
+  } catch(e){ torchOn = false; toast('Linterna no disponible'); }
+}
+function scanFrame(){
+  const vid = $('vid'), cvs = $('cvs');
+  if (!scanStream){ return; }
+  if (vid.readyState !== vid.HAVE_ENOUGH_DATA){ scanAnimId = requestAnimationFrame(scanFrame); return; }
+  cvs.width = vid.videoWidth; cvs.height = vid.videoHeight;
+  const ctx = cvs.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(vid, 0, 0, cvs.width, cvs.height);
+  if (nativeDetector){
+    if (detectBusy){ scanAnimId = requestAnimationFrame(scanFrame); return; }
+    detectBusy = true;
+    nativeDetector.detect(cvs).then(codes => {
+      detectBusy = false;
+      if (!scanStream) return;
+      if (codes && codes.length && codes[0].rawValue) checkCode(codes[0].rawValue);
+      scanAnimId = requestAnimationFrame(scanFrame);
+    }).catch(() => { detectBusy = false; nativeDetector = null; if (scanStream) scanAnimId = requestAnimationFrame(scanFrame); });
+    return;
+  }
+  const img = ctx.getImageData(0, 0, cvs.width, cvs.height);
+  const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+  if (code) checkCode(code.data);
+  scanAnimId = requestAnimationFrame(scanFrame);
+}
+
+function onZoneChange(){
+  zoneFilter = $('zone-sel').value;
+  toast(zoneFilter ? 'Filtrando: solo ' + zoneFilter : 'Escaneando todas las zonas');
+}
+
+/* ═══════════════════════════════════════════════════
+   BÚSQUEDA MANUAL + LISTA (hojas deslizables)
+   ═══════════════════════════════════════════════════ */
+function openSheet(which){
+  if (which === 'manual'){ $('sheet-manual').classList.add('open'); $('search-in').focus(); }
+  else { renderLog(); $('sheet-log').classList.add('open'); }
+}
+function closeSheet(){ document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open')); }
+
+function doSearch(){
+  const q = $('search-in').value.trim().toLowerCase();
+  const box = $('search-res');
+  if (!q){ box.innerHTML = '<div class="empty">Escribe para buscar a alguien que perdió su QR.</div>'; return; }
+  const up = q.toUpperCase();
+  const matches = [];
+  saleById.forEach(s => {
+    if (s.status === 'devuelta') return;
+    const hit = (s.code && s.code === up) ||
+      (s.nm && s.nm.toLowerCase().includes(q)) ||
+      (s.em && s.em.toLowerCase().includes(q)) ||
+      (s.tel && s.tel.replace(/\s/g,'').includes(q.replace(/\s/g,'')));
+    if (hit) matches.push(s);
+  });
+  if (!matches.length){ box.innerHTML = '<div class="empty">Nadie coincide con «' + esc(q) + '».</div>'; return; }
+  box.innerHTML = matches.slice(0, 12).map(renderMatch).join('') + (matches.length > 12 ? '<div class="empty">Afina la búsqueda (' + matches.length + ' resultados).</div>' : '');
+}
+function renderMatch(s){
+  const seats = (s.seats || []).filter(x => !x.returned).map(seat => {
+    const t = tickets.get(seat.ticketId);
+    const inside = t && t.used;
+    const lbl = `${seat.sec} · Fila ${seat.lbl} · ${seat.pmr ? 'PMR' : 'But. ' + seat.sid}`;
+    return `<div class="seat-line">
+      <span class="sl-lbl">${esc(lbl)}</span>
+      ${inside
+        ? `<span class="sl-st in">Fichada ${hhmm(t.usedAt)}</span><button class="mini undo" onclick="manualUndo('${seat.ticketId}')">Deshacer</button>`
+        : `<span class="sl-st out">Pendiente</span><button class="mini" onclick="manualCheck('${seat.ticketId}')">Fichar</button>`}
+    </div>`;
+  }).join('');
+  return `<div class="match">
+    <div class="m-name">${esc(s.nm || '')}</div>
+    <div class="m-meta">${s.code ? 'Código ' + esc(s.code) + ' · ' : ''}${esc(s.em || '')}${s.tel ? ' · ' + esc(s.tel) : ''}</div>
+    ${seats}
+  </div>`;
+}
+function manualCheck(id){
+  const t = tickets.get(id);
+  if (!t || t.invalid || t.used) return;
+  const usedAt = new Date().toISOString();
+  t.used = true; t.usedAt = usedAt; persistCheckin(id, usedAt);
+  updateCount(); doSearch();
+  const info = seatByTicket.get(id) || {};
+  toast('Fichada: ' + (info.nm || id)); beep('ok');
+}
+function manualUndo(id){
+  const t = tickets.get(id);
+  if (!t || !t.used) return;
+  t.used = false; t.usedAt = null; persistCheckin(id, null);
+  updateCount(); doSearch();
+  toast('Fichaje deshecho');
+}
+
+function renderLog(){
+  const items = [];
+  tickets.forEach((t, id) => { if (t.used && !t.invalid){ const i = seatByTicket.get(id) || {}; items.push({ id, usedAt: t.usedAt, nm: i.nm, sec: i.sec, lbl: i.lbl, sid: i.sid, pmr: i.pmr }); } });
+  items.sort((a, b) => (b.usedAt || '').localeCompare(a.usedAt || ''));
+  $('log-count').textContent = '· ' + items.length;
+  $('log-body').innerHTML = items.length
+    ? items.map(e => `<div class="log-item">
+        <span class="li-ic">✓</span>
+        <div class="li-info"><div class="li-name">${esc(e.nm || '')}</div><div class="li-seat">${esc(e.sec || '')} · Fila ${esc(e.lbl || '')} · ${e.pmr ? 'PMR' : 'But. ' + esc(e.sid || '')}</div></div>
+        <span class="li-time">${hhmm(e.usedAt)}</span>
+      </div>`).join('')
+    : '<div class="empty">Aún no se ha fichado ninguna entrada.</div>';
+}
+function exportCheckins(){
+  const rows = [['Nombre','Sección','Fila','Butaca','Hora entrada','TicketID']];
+  tickets.forEach((t, id) => {
+    if (t.used && !t.invalid){
+      const i = seatByTicket.get(id) || {};
+      rows.push([i.nm || '', i.sec || '', i.lbl || '', i.pmr ? 'PMR' : (i.sid || ''), hhmm(t.usedAt), id]);
+    }
+  });
+  if (rows.length === 1){ toast('No hay fichajes que exportar'); return; }
+  const csv = '﻿' + rows.map(r => r.map(c => /[",;\n]/.test(String(c)) ? '"' + String(c).replace(/"/g,'""') + '"' : c).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  a.download = 'fichaje_' + new Date().toISOString().slice(0,10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Fichaje exportado ✓');
+}
+
+/* mantener la pantalla despierta durante el escaneo */
+let wakeLock = null;
+async function keepAwake(){ try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+keepAwake();
+</script>
+</body>
+</html>
